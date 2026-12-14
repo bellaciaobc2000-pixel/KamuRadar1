@@ -1,0 +1,28 @@
+import json, datetime as dt
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from db import conn
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        c = conn(); today = dt.date.today()
+        if self.path.startswith("/api/ilanlar"):
+            rows = [dict(r) for r in c.execute("SELECT * FROM ilanlar WHERE tur NOT IN ('iptal','duzeltme')")]
+            out = []
+            for r in rows:
+                kalan = None; aktif = None
+                if r["bitis"]:
+                    try:
+                        kalan = (dt.date.fromisoformat(r["bitis"]) - today).days
+                        aktif = kalan >= 0 and (not r["baslangic"] or dt.date.fromisoformat(r["baslangic"]) <= today)
+                    except ValueError: pass
+                r["kalan_gun"] = kalan; r["aktif"] = aktif; out.append(r)
+            body = json.dumps(out, ensure_ascii=False)
+        elif self.path.startswith("/api/saglik"):
+            body = json.dumps([dict(r) for r in c.execute("SELECT * FROM kaynak_saglik")], ensure_ascii=False)
+        else:
+            self.send_response(404); self.end_headers(); return
+        self.send_response(200); self.send_header("Content-Type", "application/json; charset=utf-8"); self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+if __name__ == "__main__":
+    HTTPServer(("0.0.0.0", 8000), H).serve_forever()
