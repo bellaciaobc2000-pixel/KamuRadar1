@@ -1,0 +1,10 @@
+SOURCES = {
+    "ilan.gov.tr": {"enabled": True,  "sitemap": "https://www.ilan.gov.tr/sitemap/daily-ads.xml"},
+    "kariyerkapisi": {"enabled": False, "note": "Aktif ilan yokken yapı doğrulanamadı"},
+    "osym": {"enabled": False, "note": "osym.gov.tr duyuru sayfası ayrıca analiz edilecek"},
+    "iskur": {"enabled": False, "note": "İlanlar il seçilince yükleniyor; izin/API bekleniyor"},
+}
+INCLUDE_KEYWORDS = ["personel", "memur", "işçi", "isci", "sözleşmeli", "sozlesmeli", "sınav", "sinav", "atama", "alım", "alim"]
+EXCLUDE_KEYWORDS = ["öğretim üyesi", "ogretim-uyesi", "öğretim elemanı", "akademik", "tebligat", "ihale", "iflas", "konkordato"]
+DELAY_SECONDS = 3
+USER_AGENT = "KamuRadarBot/0.1 (iletisim: BURAYA-E-POSTA-YAZIN)"
