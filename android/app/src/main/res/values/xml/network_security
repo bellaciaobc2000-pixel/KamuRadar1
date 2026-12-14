@@ -1,0 +1,7 @@
+This XML file does not appear to have any style information associated with it. The document tree is shown below.
+<network-security-config>
+<base-config cleartextTrafficPermitted="false"/>
+<domain-config cleartextTrafficPermitted="true">
+<domain includeSubdomains="false">10.0.2.2</domain>
+</domain-config>
+</network-security-config>
