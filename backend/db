@@ -1,0 +1,10 @@
+import sqlite3
+DB = "kamuradar.db"
+def conn():
+    c = sqlite3.connect(DB); c.row_factory = sqlite3.Row
+    c.execute("""CREATE TABLE IF NOT EXISTS ilanlar(
+      ilan_no TEXT PRIMARY KEY, kurum TEXT, baslik TEXT, kadro_sayisi INTEGER,
+      sehirler TEXT, baslangic TEXT, bitis TEXT, kaynak TEXT, tur TEXT,
+      url TEXT, durum_hata TEXT, guncellendi TEXT)""")
+    c.execute("CREATE TABLE IF NOT EXISTS kaynak_saglik(kaynak TEXT PRIMARY KEY, son_basarili TEXT, son_hata TEXT)")
+    return c
