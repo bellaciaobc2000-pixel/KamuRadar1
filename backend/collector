@@ -1,0 +1,100 @@
+import re, time, datetime as dt, requests
+from bs4 import BeautifulSoup
+from sources import *
+from db import conn
+from parsing import application_dates, kadro, meta_value, cities_in
+
+H = {"User-Agent": USER_AGENT}
+BASE = "https://www.ilan.gov.tr"
+CATEGORY_URLS = [BASE + "/ilan/kategori/44/kamu-personel-alim-ve-sinavlari",
+                 BASE + "/ilan/tum-ilanlar/personel-alimi?ats=5"]
+PERSONEL_SLUG = "kamu-personel-alim-ve-sinavlari"
+ID_RE = re.compile(r"/ilan/(\d+)/")
+
+def now(): return dt.datetime.now().isoformat(timespec="seconds")
+
+def robots_allows():
+    r = requests.get(BASE + "/robots.txt", headers=H, timeout=20); r.raise_for_status()
+    dis = [l.split(":", 1)[1].strip() for l in r.text.splitlines() if l.lower().startswith("disallow")]
+    return dis
+
+def blocked(url, dis):
+    path = url.replace(BASE, "")
+    for d in dis:
+        pat = re.escape(d).replace("\\*", ".*")
+        if d and re.match(pat, path): return True
+    return False
+
+def discover(dis):
+    urls = {}
+    for cu in CATEGORY_URLS:
+        if blocked(cu, dis): continue
+        try:
+            s = BeautifulSoup(requests.get(cu, headers=H, timeout=30).text, "lxml")
+        except Exception as e:
+            print("Liste hatası", cu, e); continue
+        for a in s.find_all("a", href=True):
+            h = a["href"]
+            if ID_RE.search(h) and PERSONEL_SLUG in h:
+                u = h if h.startswith("http") else BASE + h
+                urls[ID_RE.search(u).group(1)] = u
+        time.sleep(DELAY_SECONDS)
+    try:
+        xml = requests.get(SOURCES["ilan.gov.tr"]["sitemap"], headers=H, timeout=30).text
+        for u in re.findall(r"https://www\.ilan\.gov\.tr/ilan/\d+/[^\s<]+", xml):
+            if PERSONEL_SLUG in u: urls.setdefault(ID_RE.search(u).group(1), u)
+    except Exception as e:
+        print("Sitemap hatası", e)
+    return urls
+
+def classify(title):
+    t = (title or "").lower()
+    if "iptal ilan" in t: return "iptal"
+    if "düzeltme ilan" in t: return "duzeltme"
+    if "sınav" in t and "alım" not in t: return "sinav"
+    if "merkezi" in t and "atama" in t: return "merkezi_atama"
+    return "alim"
+
+def parse(no, url):
+    r = requests.get(url, headers=H, timeout=30); r.raise_for_status()
+    s = BeautifulSoup(r.text, "lxml")
+    h1 = s.find("h1"); baslik = h1.get_text(" ", strip=True) if h1 else None
+    lines = [x.strip() for x in s.get_text("\n", strip=True).split("\n") if x.strip()]
+    text = " ".join(lines)
+    low = (baslik or "").lower() + " " + url.lower()
+    if any(k in low for k in EXCLUDE_KEYWORDS): return None
+    kurum = meta_value(lines, "İlan Sahibi")
+    sehir = meta_value(lines, "Şehir")
+    tur_alan = meta_value(lines, "İlan Türü")
+    bas, bit = application_dates(text)
+    return dict(ilan_no=no, kurum=kurum, baslik=baslik, kadro_sayisi=kadro(text),
+                sehirler=sehir or ", ".join(cities_in(text)[:5]) or None, baslangic=bas, bitis=bit,
+                kaynak="ilan.gov.tr", tur=classify(baslik), url=url,
+                durum_hata=None if (bas and bit) else "tarih_eksik", guncellendi=now())
+
+def run():
+    c = conn()
+    try:
+        dis = robots_allows()
+    except Exception as e:
+        c.execute("INSERT OR REPLACE INTO kaynak_saglik VALUES('ilan.gov.tr',NULL,?)", ("robots okunamadi: " + str(e),)); c.commit(); return
+    urls = discover(dis)
+    if not urls:
+        c.execute("INSERT OR REPLACE INTO kaynak_saglik VALUES('ilan.gov.tr',NULL,'0 ilan bulundu: liste/sitemap bos veya degisti')"); c.commit()
+        print("UYARI: hiç ilan bulunamadı"); return
+    seen = {r[0] for r in c.execute("SELECT ilan_no FROM ilanlar")}
+    n = eksik = 0
+    for no, u in urls.items():
+        if no in seen or blocked(u, dis): continue
+        try:
+            d = parse(no, u)
+            if d:
+                c.execute("INSERT OR REPLACE INTO ilanlar VALUES(:ilan_no,:kurum,:baslik,:kadro_sayisi,:sehirler,:baslangic,:bitis,:kaynak,:tur,:url,:durum_hata,:guncellendi)", d)
+                n += 1; eksik += 1 if d["durum_hata"] else 0
+        except Exception as e:
+            print("HATA", u, e)
+        time.sleep(DELAY_SECONDS)
+    c.execute("INSERT OR REPLACE INTO kaynak_saglik VALUES('ilan.gov.tr',?,?)", (now(), f"yeni={n}, tarihi_eksik={eksik}, bulunan={len(urls)}"))
+    c.commit(); print("Bulunan:", len(urls), "Yeni:", n, "Tarihi eksik:", eksik)
+
+if __name__ == "__main__": run()
